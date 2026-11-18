@@ -7,6 +7,9 @@ export function createProductRepository(source: () => unknown): ProductRepositor
   let cache: Product[] | null = null;
 
   async function load(): Promise<Product[]> {
+    // opcjonalne sztuczne opóźnienie (eksperyment z loading.tsx)
+    const delay = Number(process.env.PRODUCTS_DELAY_MS ?? 0);
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
     // walidacja przy pierwszym odczycie; błąd odrzuca Promise
     cache ??= validateProducts(source());
     return cache;
