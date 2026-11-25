@@ -14,11 +14,10 @@ export default function Modal({ title, children }: { title: string; children: Re
     const dialog = ref.current;
     if (!dialog) return;
     const opener = document.activeElement as HTMLElement | null; // element, który otworzył modal
-    leaving.current = false;
     if (!dialog.open) dialog.showModal();
     return () => {
-      leaving.current = true; // odmontowanie (np. Wstecz) nie ma wywołać kolejnego back()
-      dialog.close();
+      // bez dialog.close(): zdarzenie close jest asynchroniczne i w Strict Mode (dev)
+      // przyszłoby po ponownym otwarciu, wywołując router.back(); usunięcie z DOM i tak zamyka dialog
       if (opener?.isConnected) opener.focus(); // przywrócenie fokusu
     };
   }, []);
