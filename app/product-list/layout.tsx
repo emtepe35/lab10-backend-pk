@@ -1,14 +1,21 @@
 import Link from "next/link";
-import styles from "./product-list.module.css";
 
-// element wspólny dla sekcji katalogu (przyda się przy szczegółach produktu w Lab 07)
-export default function ProductListLayout({ children }: LayoutProps<"/product-list">) {
+// element wspólny dla sekcji: link do katalogu (także na stronie produktu) + sloty równoległe
+export default function ProductListLayout({
+  children,
+  featured,
+  modal,
+}: LayoutProps<"/product-list">) {
   return (
     <section>
-      <nav aria-label="Katalog" className={styles.subnav}>
-        <Link href="/product-list">Wszystkie produkty</Link>
+      <nav aria-label="Katalog" className="mb-4">
+        <Link href="/product-list">← Katalog produktów</Link>
       </nav>
-      {children}
+      <div className="flex flex-wrap gap-6">
+        <div className="min-w-0 flex-[1_1_36rem]">{children}</div>
+        {featured}
+      </div>
+      {modal}
     </section>
   );
 }
