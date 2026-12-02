@@ -1,88 +1,82 @@
 # computer-shop-2026mt
 
-Sklep komputerowy – Lab 06 + Lab 07 (Programowanie BackEnd). Autor: Mateusz Tupta.
+Sklep komputerowy – Lab 06–08 (Programowanie BackEnd). Autor: Mateusz Tupta.
+Lab 06: dane i katalog, Lab 07: szczegóły, filtry, sloty, `/catalog`, Tailwind; **Lab 08: PostgreSQL + Prisma** (opis poniżej).
 
 ## Wersje
-Node 24.18.0 (`.nvmrc`), npm 11.16.0, Next.js 16.3.8, React 19.2.8, TypeScript 5, ESLint 9, Vitest 4.1.12, Tailwind CSS 4.3.5 (`@tailwindcss/postcss` 4.3.5, postcss 8.5.33). Lockfile w repo.
+Node 24.18.0 (`.nvmrc`), npm 11.16.0, Next.js 16.3.8, React 19.2.8, TypeScript 5, ESLint 9, Vitest 4.1.12, Tailwind 4.3.5.
+Prisma 7.10.1 (`prisma`, `@prisma/client`, `@prisma/adapter-pg` – ta sama wersja, zapisane dokładnie; `latest` na npm to 8.0.0-rc, więc nie używam `@latest`), `pg` 8.23.1, `tsx` 4.23.15, `dotenv` 18.0.10.
+Baza: obraz `postgres:17` (`postgres@sha256:97fb5337…af1a9`), serwer PostgreSQL 17.12. Docker 29.8.2, Compose 5.5.1.
 
 ## Uruchomienie
 ```
+copy .env.example .env          # ustaw wartości (hasło itd.)
+docker compose up -d --wait     # baza + pg_isready
 npm ci
+npx --no-install prisma generate
+npx --no-install prisma migrate deploy
+npx --no-install prisma db seed
 npm run lint
-npm run test
+npm run test                    # testy integracyjne na osobnej bazie shop_test
 npm run build
-npm run start
+npm run start                   # http://localhost:3000
 ```
-Dane: `npm run generate` (seed 2026) tworzy `data/products.json`. Obrazki: `node scripts/generate-images.mjs`.
+`.env.example`: `POSTGRES_DB/USER/PASSWORD/PORT` (czyta je `compose.yaml`), `DATABASE_URL` (aplikacja i CLI), `TEST_DATABASE_URL` (baza testowa, nazwa musi kończyć się na `_test`). Zmienne bez `NEXT_PUBLIC_`. Hasło w URL kodować (np. `@` → `%40`). Zmiana hasła w `.env` nie zmienia użytkownika w istniejącym wolumenie.
+Wygenerowany klient (`lib/generated/`) jest poza repo – odtwarza go `prisma generate` (potrzebuje `DATABASE_URL`, ale nie łączy się z bazą).
+Skróty: `npm run db:generate | db:deploy | db:seed`.
+npm 11 przy `npm ci` pokazuje ostrzeżenie `allow-scripts` (zablokowane skrypty instalacyjne, m.in. prisma) – nie przeszkadza, bo `prisma generate` wykonuję jawnie.
 
-## Trasy
-| URL | Opis |
-|---|---|
-| `/`, `/about`, `/basket`, `/order-history` | jak w Lab 06 |
-| `/product-list` | katalog z filtrami i sortowaniem z URL |
-| `/product-list/<id>` | szczegóły produktu |
-| `/product-list/<id>/image` | obraz produktu (pełna strona; przy nawigacji z Link modal) |
-| `/catalog`, `/catalog/<kategoria>`, `/catalog/<kategoria>/<id>` | rozszerzenie `[[...slug]]` |
-| `/api/products?type=&sort=` | read-only API (Lab 06) |
+### migrate dev vs migrate deploy
+- `migrate dev` – lokalnie: porównuje schemat z bazą, tworzy nową migrację (`--create-only` pozwala dopisać własny SQL) i ją stosuje.
+- `migrate deploy` – stosuje tylko zapisane migracje z `prisma/migrations` (bez tworzenia nowych); tak odtwarzam bazę na pustej (testy robią to automatycznie na `shop_test`).
+Zastosowane migracji nie edytuję. `migrate reset` kasuje dane i nie służy do naprawiania konfliktów.
 
-### Kontrakt URL katalogu
-`type` = all/cpu/gpu/ram/disk (domyślnie all), `stock` = all/available/unavailable (all), `sort` = name/newest (name).
-Brak parametru → domyślna (bez komunikatu). Pusta, nieznana lub powtórzona wartość → domyślna + komunikat, reszta poprawnych zachowana. Nieznane nazwy parametrów są ignorowane. Do repozytorium trafiają tylko zwalidowane kryteria (`lib/products/route-params.ts`).
+## Model i migracje
+`prisma/schema.prisma`, migracje: `catalog` (Category, Product), `cart` (User, Cart, CartItem), `orders` (Order, OrderItem). Własny SQL jest w plikach `migration.sql`.
+- **Category** (`code` unikalny: cpu/gpu/ram/disk, `name`) 1—N **Product**.
+- **Product**: `id` jawny z JSON (bez autoincrement), `code` unikalny, `name`, `nameSortKey` (`@db.Text`, `COLLATE "C"` w migracji, liczony `nameSortKey()` z Lab 06), `description`, `image`, `price` (Int, grosze), `amount` (Int), `date` (`Timestamptz(3)`), FK `categoryId` z `ON DELETE RESTRICT`.
+- **CHECK** (migracja `catalog`): `id >= 1`, `code ~ '^[A-Z0-9]{10}$'`, nazwa niepusta, `price >= 0`, `amount >= 0`, kategoria ∈ {cpu,gpu,ram,disk}. Zakres górny (2147483647) wynika z typu `INTEGER`.
+- **Indeksy:** `(categoryId)` pod filtr kategorii (i FK), `(nameSortKey, id)` oraz `(date DESC, id)` pod oba sortowania z remisem po id; `code` ma tylko indeks z `@unique`. Przy 100 rekordach planner i tak może wybrać seq scan; wpływ na dużej tabeli w sekcji EXPLAIN.
+- Mapowanie na widok: kategoria → `type` (`category.code`), cena w groszach, data `toISOString()` (milisekundy zachowane), `nameSortKey` nie wychodzi z repozytorium.
 
-Przykłady:
-- `/product-list?type=gpu&stock=available&sort=newest`
-- `/product-list?type=gpu&type=cpu&sort=newest` → wszystkie kategorie, najnowsze, komunikat o błędnym `type`
-- `/product-list?type=cpu&stock=unavailable` → pusty wynik (w danych brak niedostępnych cpu)
-- `/product-list/6` → produkt ze stanem zero, `/product-list/abc`, `/12abc`, `/0`, `/-1`, `/01`, `/2147483648`, `/101` → widok braku produktu
+## Seed (`prisma/seed.ts`, `prisma/seed-data.ts`)
+Waliduje cały `data/products.json` (walidator z Lab 06) **przed** zapisem, potem w jednej transakcji robi `upsert` 4 kategorii i 100 produktów (klucze: `code` / `id`; `nameSortKey` wspólną funkcją) oraz demo user/koszyk/4 zamówienia. Seed jest właścicielem tych wierszy: aktualizuje ich pola, niczego nie kasuje, innych danych nie rusza. Błąd = rollback i kod wyjścia ≠ 0, połączenie zamykane w `finally`.
+Powtarzalność: dwa seedy dają ten sam stan – sprawdziłem hash `md5` wszystkich produktów (100 rekordów) przed i po (identyczny) oraz w teście integracyjnym. Zamówienia nie są nadpisywane (snapshot).
+Migracja, `generate` i seed to trzy osobne kroki: migracja zmienia schemat bazy, `generate` tworzy klienta TypeScript ze schematu, seed wstawia dane (nic z tego nie uruchamia się automatycznie). Transakcja nie zastępuje walidacji, bo chroni spójność zapisu, ale nie wie, czy dane wejściowe mają sens (np. zły format daty też da się zapisać, jeśli kolumna go przyjmie).
 
-Id: tylko `^[1-9]\d*$` + `Number.isSafeInteger` + max 2147483647 (`parseProductId`), dopiero potem odczyt z repozytorium.
+## Repozytorium i renderowanie
+- `lib/db.ts` – jeden klient Prisma (`PrismaPg`, `globalThis`, `server-only`, tworzony leniwie). `lib/products/prisma-repository.ts` – implementacja kontraktu z Lab 06 na Prisma (`where` + `orderBy`: `[{nameSortKey:"asc"},{id:"asc"}]` / `[{date:"desc"},{id:"asc"}]`, bez filtrowania w pamięci). Id spoza 1–2147483647 → `null` przed zapytaniem. Awaria bazy odrzuca Promise (bez `[]`/`null`, bez fallbacku do JSON).
+- `lib/products/json-repository.ts` zostaje tylko jako adapter referencyjny w testach (porównanie kolejności); aplikacja go nie używa.
+- **Polityka renderowania:** lista, szczegóły, `generateMetadata`, modal obrazu, panel polecanych i `/catalog` wywołują `await connection()` (z `next/server`, w stronach, nie w repozytorium) – dane z bazy czytane przy każdym żądaniu, bez buforowania. Usunąłem `generateStaticParams` z Lab 07 (build pokazuje te trasy jako `ƒ`).
+- Zapis tylko lokalnie: `npx --no-install tsx scripts/set-amount.ts <id> <amount>` (waliduje id i stan, wymaga dokładnie 1 zmienionego rekordu). Brak publicznego API zapisu.
 
-### Sortowanie i remisy
-`name`: klucz `normalize("NFC").toLowerCase().normalize("NFC")`, porównanie bajtów UTF-8 (`Buffer.compare`); `newest`: data malejąco. W obu wariantach remis → `id` rosnąco.
+## Testy
+`npm run test` (Vitest): unit (Lab 06/07) + integracyjne (`tests/integration`). Przed testami `global-setup` odmawia pracy, jeśli `TEST_DATABASE_URL` nie kończy się na `_test` lub wskazuje bazę aplikacji, po czym **usuwa i tworzy `shop_test` od zera i robi `migrate deploy`** (schemat wyłącznie z historii migracji). Czyszczenie tabel też sprawdza `current_database()`.
+Wynik: 5 plików, 68 testów – OK. Pokrywają: CHECK/COLLATE w schemacie, dwukrotny seed, rollback przy błędzie, zgodność Prisma = adapter JSON (100 produktów × 30 kombinacji kryteriów, fixture nazw z Lab 06 z polskimi znakami, wielkością liter, remisami i NFC/NFD), milisekundy, stan zero, brak id/id spoza zakresu, awaria bazy (Promise odrzucony), zapis stanu, ograniczenia bazy przez surowy SQL (ujemna cena/stan, duplikat kodu i id, zły kod, pusta nazwa, brak kategorii, RESTRICT, koszyk 1..99 i unikalność, zamówienia, BigInt), snapshot zamówień, współbieżna rezerwacja.
+Kolejność z fixture: `alfa`/`ALFA`/`Alfa` (1,2,5, remis po id) < `Beta` (3) < `Zeta` (4) < `Ą`/`A+U+0328` (7,8, ten sam klucz NFC) < `Łącznik` (6) – bajty UTF-8, identycznie w obu adapterach.
 
-## Co jest zrobione (Lab 07)
-- Szczegóły `[id]`: `generateMetadata` (tytuł z nazwy), `notFound()` dla złego formatu/nieistniejącego id (własny `[id]/not-found.tsx` z linkiem do katalogu). Awaria repozytorium nie jest łapana (`loadRouteProduct`, testy).
-- Filtry: `next/form` (GET, nawigacja klientowa, wpis w historii → Wstecz/Dalej działają; `push`, bo to świadomie zatwierdzone ustawienia). Formularz ma `key` z wartości z URL, więc po Wstecz kontrolki zgadzają się z adresem. „Wyczyść” to zwykły link.
-- Nawigacja: `NavLink` (mały komponent klienta, `usePathname`): `aria-current="page"` dla dokładnej ścieżki, `"true"` dla sekcji (`/product-list/5`), granica segmentu (`href + "/"`), `/` tylko dokładnie. Layout nie jest `use client`. Link do katalogu jest w layoucie sekcji, więc działa też po bezpośrednim wejściu na produkt.
-- Testy: `tests/route.test.ts` (id, parametry, awaria vs notFound), plus testy z Lab 06. 40 testów.
+## Wyniki sprawdzeń (produkcja)
+Skrypt w Edge (poza repo): cały zestaw scenariuszy z Lab 07 (filtry, Wstecz/Dalej, id błędne, modal, `[[...slug]]`) – OK na bazie.
+**Trwałość:** stan produktu 1: 22 → 7 (skrypt) → widoczny w szczegółach i na liście „dostępne”; zmiana na 0 → szczegóły „Niedostępny (0 szt.)”, produkt na liście „niedostępne”; ustawiłem 7, zrestartowałem aplikację i kontener (`docker compose stop/start`), bez seeda stan nadal 7 na liście i szczegółach. Wartość ujemna i nieistniejące id są odrzucane (kod wyjścia 1). Potem przywróciłem dane seedem.
+**Awaria bazy:** po `docker compose stop postgres` `/product-list` i `/product-list/1` pokazują „Coś poszło nie tak” (`error.tsx`, 200 przez streaming), nie pusty katalog ani „nie znaleziono”; `/product-list/abc` nadal „nie znaleziono produktu” (nie dotyka bazy); po `start` aplikacja działa bez restartu.
 
-### Rozszerzenia (wszystkie 5)
-- **Parallel Routes:** slot `@featured` – 3 polecane (najnowsze dostępne, deterministycznie). `@folder` to slot (nie jest segmentem URL), URL zostaje `/product-list`. `default.tsx` dla hard load adresów, których slot nie dopasowuje, oraz `@featured/[id]/page.tsx` jako pusty stan na szczegółach. Dla `children` `default.tsx` nie jest potrzebny (każdy URL pod `/product-list` ma własny `page.tsx`).
-- **Modal obrazu:** `@modal/(.)[id]/image` (przechwytuje `/product-list/<id>/image`; `(.)` liczy segmenty bez slotów) + `components/Modal.tsx` (`<dialog>`, Esc, klik w tło, przycisk, powrót fokusu na link, zamknięcie = `router.back()`). `@modal/page.tsx` i `@modal/[id]/page.tsx` to pusty stan po wyjściu (samo `default.tsx` nie wystarcza przy nawigacji klientowej). Bezpośrednie wejście/F5 na `/image` = pełna strona.
-- **`[[...slug]]`:** `/catalog/[[...slug]]` obsługuje 0, 1 i 2 segmenty (`slug` to tablica segmentów, dla `/catalog` `undefined`; parametry zapytania `?x=` to osobny mechanizm). Waliduje liczbę segmentów, kategorię i zgodność produktu z kategorią (`/catalog/gpu/1` → 404). Przy `[...slug]` `/catalog` nie pasowałoby (potrzebny osobny `page.tsx`) – wnioskuję z dokumentacji, drugiego wariantu nie budowałem.
-- **`generateStaticParams`:** prerenderowane id 1–10 (build pokazuje `●`), reszta na żądanie (`dynamicParams` domyślnie true – id 11–100 muszą działać, nieistniejące kończą się `notFound()`). Przed Lab 08 trzeba to dostosować do odczytu aktualnych danych.
-- **Tailwind 4:** `postcss.config.mjs`, `@import "tailwindcss"` w `globals.css`; ostylowane katalog, szczegóły, modal, panel. Preflight zresetował nagłówki, więc `h1`/`p` mają bazowe style w `globals.css`.
-
-## Wyniki sprawdzeń
-Produkcja (`npm run build && npm run start`), skrypt w Edge (playwright, poza repo) + curl:
-- Lint, 40 testów, build – OK.
-- Szczegóły: id 1 i 6 (stan zero: „Niedostępny (0 szt.)”) działają, id 50 (poza prerenderowanymi) działa; `abc`, `12abc`, `0`, `-1`, `01`, `2147483648`, `99999999999999999999`, `101` → widok braku produktu z linkiem do katalogu.
-- Filtry łącznie (gpu + available + newest): same dostępne gpu, kontrolki zgodne z URL; zmiana jednego filtra zachowuje pozostałe; Wstecz/Dalej przywracają filtry; powtórzony klucz → komunikat; pusty wynik → komunikat + „Wyczyść filtry”.
-- Nawigacja: sekcja Produkty `aria-current="true"` na szczegółach, `page` na katalogu; licznik w headerze zachowany przy Link, zerowany po F5.
-- Modal: otwarcie z klawiatury (Enter), fokus w modalu, Esc zamyka i URL wraca, fokus wraca na link, Wstecz zamyka, Dalej otwiera, przycisk „Zamknij”.
-- 360 px: brak poziomego przewijania.
-
-### Awaria szczegółów i metadanych (eksperyment, wymuszenie usunięte)
-Tymczasowy `throw` dla id > 10, osobno w `generateMetadata` i w stronie:
-- **Z `generateStaticParams`** (stan oddany): id poza prerenderowanymi → HTTP 500, odpowiedź to goły tekst „Internal Server Error” (bez layoutu i bez `error.tsx`), w logu serwera błąd z `digest`, użytkownik nie widzi treści błędu; w obu fazach tak samo. Nie jest to widok brak produktu ani `null`. Dodanie `global-error.tsx` nic nie zmieniło (sprawdzone dla błędu w `generateMetadata`).
-- **Bez `generateStaticParams`** (sprawdzone osobno): strona jest strumieniowana, a błąd łapie `app/error.tsx` – „Coś poszło nie tak” w layoucie (HTTP 200, bo status poszedł przed błędem). Tak samo dla `generateMetadata` (pusty tytuł).
-- Wniosek: ścieżka on-demand dla id spoza `generateStaticParams` ma gorszy widok awarii niż zwykła dynamiczna. To cena rozszerzenia; rdzeń wymagań (awaria ≠ brak produktu, brak szczegółów dla użytkownika) jest spełniony w obu wariantach. Awarię repozytorium sprawdzają też testy jednostkowe.
-
-### Link vs bezpośrednie wejście, 404 a streaming
-Wejście bezpośrednie pobiera pełny dokument HTML; kliknięcie `Link` pobiera tylko RSC (żądania z `?_rsc=`) i nie remontuje layoutu (stąd licznik). `/product-list/abc` zwraca HTTP **200** z widokiem „Nie znaleziono produktu” (+ `noindex`), bo `loading.tsx` powoduje streaming i status jest wysłany zanim strona wywoła `notFound()`. Dla porównania `/catalog/gpu/1` (bez `loading.tsx`) zwraca prawdziwe **404**. Widok „nie znaleziono” ≠ kod HTTP.
+## Rozszerzenia (Lab 08)
+- **Koszyk:** `User` (pola Better Auth, bez hasła), `Cart` (`userId` unikalny, kasowanie usuwa pozycje), `CartItem` (`cartId+productId` unikalne, CHECK 1..99 w osobnej migracji). Fikcyjny `user_demo_1` z koszykiem w seedzie.
+- **Zamówienia:** `Order` (unikalny numer `ORD-000001…`, enum `PENDING/PAID/SHIPPED/CANCELLED`, `total` BigInt) i `OrderItem` (snapshot nazwy, kodu i ceny, `quantity > 0`, `unitPrice >= 0`, `lineTotal = unitPrice*quantity` jako BigInt z CHECK). Wybrałem relację opcjonalną `SetNull` + snapshot (usunięcie produktu nie usuwa historii). 4 deterministyczne zamówienia w seedzie; test pokazuje, że zmiana ceny produktu nie zmienia wartości zamówień, a usunięcie produktu zostawia pozycje.
+- **Indeksy / EXPLAIN:** `npx --no-install tsx scripts/explain.ts` (200 000 produktów w `shop_test`, `EXPLAIN (ANALYZE, BUFFERS)`, porównanie z indeksami i bez – DROP INDEX w transakcji z ROLLBACK). Wynik: zapytanie jak w sklepie (cała lista kategorii) – bez różnicy (~34 ms vs ~35 ms; zwraca 1/4 tabeli i tak sortuje); `LIMIT 20` z sortowaniem po `nameSortKey`/`date` – index scan 0,17 ms vs seq scan + sort ~20 ms; bez filtra, `name`, `LIMIT 20`: 0,03 ms vs 19 ms. Koszt: 3 indeksy dodatkowe na zapisie i miejscu (sklep dziś nie ma paginacji, więc zysk dotyczy przyszłych zapytań z limitem; przy 100 rekordach różnicy nie ma).
+- **Współbieżność:** `reserveStock` = jedno `UPDATE ... WHERE id AND amount >= n` (bez osobnego odczytu). `npx --no-install tsx scripts/reserve-demo.ts` – dwie konkurencyjne próby ostatniej sztuki: dokładnie jedna się udaje (`[true,false]`, stan 0); test: 20 prób przy stanie 5 = 5 sukcesów.
 
 ## Odpowiedzi
-- **Format id vs brak vs awaria:** zły format – walidacja przed repozytorium (`notFound`); brak – repozytorium zwróciło `null` (`notFound`); awaria – wyjątek, który nie jest zamieniany na nic innego (error boundary / 500).
-- **`[id]` a renderowanie:** folder `[id]` sam nie wymusza renderowania na żądanie; z `generateStaticParams` część stron jest prerenderowana, resztę (`dynamicParams`) Next renderuje przy pierwszym żądaniu. Odczyt danych i walidacja są na serwerze.
-- **Walidacja URL mimo kontrolek:** adres można wpisać/zmodyfikować ręcznie. Dwa razy ten sam klucz daje tablicę – traktuję jako błąd i wracam do domyślnej. Stan w `useState` nie odtworzy widoku z linku, bo nie jest w adresie.
-- **Link vs przeładowanie:** Link zachowuje layouty i ich stan klienta; pełne przeładowanie zeruje stan. Komponent `use client` też jest renderowany do HTML na serwerze (potem hydratacja). Wyróżnienie sekcji używa tylko `usePathname`, nie pobiera katalogu.
+- **Kontener / wolumen / baza:** kontener to uruchomiony proces Postgresa (można go usunąć i odtworzyć), wolumen `pgdata` trzyma pliki danych poza kontenerem, baza (`shop`) to logiczny zbiór tabel w tych plikach. `docker compose down -v` kasuje wolumen, czyli dane. `localhost` na hoście to komputer użytkownika (stąd port opublikowany `127.0.0.1:5432`), w innym kontenerze to ten kontener, więc tam używa się nazwy usługi `postgres`. `pg_isready` potwierdza, że serwer przyjmuje połączenia, ale nie że migracje/dane/uprawnienia są gotowe.
+- **Config CLI / generator / adapter:** `prisma.config.ts` mówi CLI skąd brać schemat, URL i seed; generator tworzy klienta TS w `lib/generated/prisma`; adapter `PrismaPg` łączy klienta z bazą w czasie działania aplikacji. Typy klienta nie sprawdzają danych od użytkownika (znikają po kompilacji, a baza i walidator operują na realnych wartościach). Moduł bazy jest `server-only` (import z komponentu klienta kończy się błędem builda).
+- **Zachowane w kontrakcie repozytorium po zmianie adaptera:** sygnatury `getProducts`/`getProductById`, `[]` dla pustego wyniku, `null` dla nieznanego id, odrzucenie Promise przy awarii, kolejność i remisy, model domenowy (type, grosze, ISO). **Ograniczenia działające poza aplikacją:** CHECK, UNIQUE, FK, NOT NULL i RESTRICT w bazie (testy przez surowy SQL). **Zapis a bufor:** zapis do bazy nie unieważnia gotowego HTML/cache strony – dlatego strony czytają dane przy żądaniu (`connection()`) i nie ma buforowania.
 
 ## Ograniczenia
-- JSON tylko do odczytu; dane walidowane przy pierwszym odczycie, cache w procesie.
-- Przy `generateStaticParams` błąd on-demand daje goły 500 (patrz wyżej). Nieistniejące id zwracają HTTP 200 (streaming).
-- Modal i fokus sprawdzone tylko w Edge (headless), nie w innych przeglądarkach i bez czytnika ekranu. Kontrast i dostępność sprawdzone ręcznie, bez audytu.
-- Brak testów komponentów; przeglądarkowy skrypt e2e nie jest w repo.
-- Filtr „Zastosuj” wymaga kliknięcia (jawne zatwierdzenie), nie ma automatycznej aktualizacji.
+- Zapis stanu jest tylko lokalnym skryptem; brak autoryzacji, koszyka i checkoutu w aplikacji (Lab 09).
+- Modele User/Cart/Order nie są jeszcze używane przez stronę; zamówienia testowane tylko na poziomie bazy.
+- Katalog zwraca całą listę (bez paginacji); indeksy pomagają dopiero przy `LIMIT`.
+- Testy zakładają działającą bazę (Docker) i `TEST_DATABASE_URL`; baza testowa jest przy każdym uruchomieniu usuwana i tworzona od nowa.
+- Błąd bazy po stronie metadanych sprawdzałem tylko pośrednio (`/product-list/1` przy wyłączonej bazie pokazuje widok awarii).
 
 ## Źródła
-Dokumentacja Next.js 16 (`node_modules/next/dist/docs`): dynamic segments, parallel/intercepting routes, `next/form`, `generateStaticParams`, error/not-found. Tailwind CSS z Next.js. Obrazki produktów – własne placeholdery generowane skryptem (sharp).
+Dokumentacja Prisma ORM v7 (config, `prisma-client`, adapter-pg, seeding, transactions), PostgreSQL 17 (CHECK, COLLATE, EXPLAIN), obraz `postgres` z Docker Hub, dokumentacja Next.js 16 (`connection`, route handlers, error). Obrazki: własne placeholdery (sharp).
