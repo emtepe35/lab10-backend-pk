@@ -11,5 +11,10 @@ export default defineConfig({
       { find: /^@\//, replacement: root("./") },
     ],
   },
-  test: { include: ["tests/**/*.test.ts"] },
+  test: {
+    include: ["tests/**/*.test.ts"],
+    globalSetup: ["tests/integration/global-setup.ts"], // pusta baza testowa + migrate deploy
+    fileParallelism: false, // testy integracyjne dzielą jedną bazę
+    testTimeout: 30_000,
+  },
 });
