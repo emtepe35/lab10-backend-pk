@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import StockLabel from "@/components/StockLabel";
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: "Kategorie" };
 // [[...slug]] (opcjonalny catch-all) obsługuje: /catalog, /catalog/<kategoria>, /catalog/<kategoria>/<id>.
 // slug to TABLICA segmentów ścieżki; dla samego /catalog parametru slug brak (undefined).
 export default async function CatalogPage({ params }: PageProps<"/catalog/[[...slug]]">) {
+  await connection();
   const { slug = [] } = await params;
 
   if (slug.length > 2) notFound();

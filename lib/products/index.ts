@@ -1,6 +1,7 @@
 import "server-only";
-import rawProducts from "@/data/products.json";
-import { createProductRepository } from "./json-repository.ts";
+import { getPrisma } from "@/lib/db";
+import { createPrismaProductRepository } from "./prisma-repository.ts";
 
-export const productRepository = createProductRepository(() => rawProducts);
+// źródłem danych sklepu jest PostgreSQL (data/products.json służy już tylko do seeda i testów)
+export const productRepository = createPrismaProductRepository(getPrisma);
 export type { Product, ProductCriteria, ProductRepository } from "./types.ts";

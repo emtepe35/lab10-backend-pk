@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import Link from "next/link";
 import ProductImage from "@/components/ProductImage";
 import StockLabel from "@/components/StockLabel";
@@ -7,24 +8,15 @@ import { productRepository } from "@/lib/products";
 import { TYPE_LABELS } from "@/lib/products/labels";
 import { loadRouteProduct } from "@/lib/products/route-product";
 
-// Prerenderowanie tylko 10 pierwszych id (rozszerzenie). Pozostałe id (dynamicParams = true,
-// wartość domyślna) są renderowane przy żądaniu; błędny/nieistniejący id kończy się notFound().
-export async function generateStaticParams() {
-  const all = await productRepository.getProducts({});
-  return all
-    .map((p) => p.id)
-    .sort((a, b) => a - b)
-    .slice(0, 10)
-    .map((id) => ({ id: String(id) }));
-}
-
 export async function generateMetadata({ params }: PageProps<"/product-list/[id]">): Promise<Metadata> {
+  await connection();
   const { id } = await params;
   const product = await loadRouteProduct(productRepository, id);
   return { title: product.name, description: product.description };
 }
 
 export default async function ProductPage({ params }: PageProps<"/product-list/[id]">) {
+  await connection();
   const { id } = await params;
   const product = await loadRouteProduct(productRepository, id);
 

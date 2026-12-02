@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import Link from "next/link";
 import ProductImage from "@/components/ProductImage";
 import { productRepository } from "@/lib/products";
 import { loadRouteProduct } from "@/lib/products/route-product";
 
 export async function generateMetadata({ params }: PageProps<"/product-list/[id]/image">): Promise<Metadata> {
+  await connection();
   const { id } = await params;
   const product = await loadRouteProduct(productRepository, id);
   return { title: `Obraz: ${product.name}` };
@@ -12,6 +14,7 @@ export async function generateMetadata({ params }: PageProps<"/product-list/[id]
 
 // pełna strona (bezpośrednie wejście / odświeżenie); przy nawigacji klientowej zastępuje ją modal
 export default async function ImagePage({ params }: PageProps<"/product-list/[id]/image">) {
+  await connection();
   const { id } = await params;
   const product = await loadRouteProduct(productRepository, id);
   return (

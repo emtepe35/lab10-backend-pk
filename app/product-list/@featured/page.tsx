@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { formatPrice } from "@/lib/format";
 import { productRepository } from "@/lib/products";
 
 // 3 polecane: najnowsze dostępne produkty (sort newest, remisy po id) – wynik deterministyczny
 export default async function Featured() {
+  await connection(); // bez tego slot byłby prerenderowany w buildzie
   const featured = (await productRepository.getProducts({ stock: "available", sort: "newest" })).slice(0, 3);
 
   return (

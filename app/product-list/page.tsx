@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import Form from "next/form";
 import Link from "next/link";
 import ProductImage from "@/components/ProductImage";
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: "Produkty" };
 const field = "mt-1 block w-full rounded-md border border-slate-400 bg-white px-2 py-1.5";
 
 export default async function ProductListPage({ searchParams }: PageProps<"/product-list">) {
+  await connection(); // aktualne dane z bazy przy każdym żądaniu
   // searchParams to Promise ze zwykłym obiektem (string | string[] | undefined)
   const { state, criteria, issues } = parseCatalogParams(await searchParams);
   const products = await productRepository.getProducts(criteria);
