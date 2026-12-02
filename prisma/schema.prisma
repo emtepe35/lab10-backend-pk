@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Category {
+  id       Int       @id @default(autoincrement())
+  code     String    @unique // cpu | gpu | ram | disk
+  name     String
+  products Product[]
+}
+
+model Product {
+  id          Int         @id // jawne id z JSON (1..2147483647), bez autoincrement
+  code        String      @unique
+  name        String
+  nameSortKey String      @db.Text // klucz z lib/products/sort-key.ts; COLLATE "C" ustawione w migracji
+  description String
+  image       String
+  price       Int // grosze
+  amount      Int // sztuki
+  date        DateTime    @db.Timestamptz(3)
+  categoryId  Int
+  category    Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+
+  // indeksy pod zapytania katalogu: filtr po kategorii oraz oba sortowania (z remisem po id)
+  @@index([categoryId])
+  @@index([nameSortKey, id])
+  @@index([date(sort: Desc), id])
+}
+
+// --- rozszerzenie: koszyk (pola User zgodne z Better Auth; sesje i konta dojdą w Lab 09) ---
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  cart          Cart?
+  orders        Order[]
+}
+
+model Cart {
+  id        Int        @id @default(autoincrement())
+  userId    String     @unique
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime   @updatedAt @db.Timestamptz(3)
+}
+
+model CartItem {
+  id        Int     @id @default(autoincrement())
+  cartId    Int
+  productId Int
+  quantity  Int
+  cart      Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, productId])
+  @@index([productId])
+}
+
+// --- rozszerzenie: historia zamówień (snapshot nazwy, kodu i ceny z chwili zakupu) ---
+
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPED
+  CANCELLED
+}
+
+model Order {
+  id        Int         @id @default(autoincrement())
+  number    String      @unique
+  status    OrderStatus @default(PENDING)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  total     BigInt // grosze; suma lineTotal (cena * ilość może przekroczyć Int)
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+  items     OrderItem[]
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model OrderItem {
+  id          Int      @id @default(autoincrement())
+  orderId     Int
+  productId   Int? // SetNull: usunięcie produktu nie usuwa historii
+  productName String // snapshot
+  productCode String // snapshot
+  quantity    Int
+  unitPrice   Int // grosze w chwili zakupu
+  lineTotal   BigInt // unitPrice * quantity
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+}

@@ -8,11 +8,18 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "generate": "node scripts/generate-products.ts"
+    "generate": "node scripts/generate-products.ts",
+    "db:generate": "prisma generate",
+    "db:deploy": "prisma migrate deploy",
+    "db:seed": "prisma db seed"
   },
   "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@tailwindcss/postcss": "^4.3.5",
+    "dotenv": "18.0.10",
     "next": "16.3.8",
+    "pg": "8.23.1",
     "postcss": "^8.5.33",
     "react": "19.2.8",
     "react-dom": "19.2.8",
@@ -21,11 +28,15 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "@types/pg": "8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.3.8",
+    "prisma": "7.10.1",
+    "tsx": "4.23.15",
     "typescript": "^5",
     "vitest": "^4.1.12"
-  }
+  },
+  "type": "module"
 }
