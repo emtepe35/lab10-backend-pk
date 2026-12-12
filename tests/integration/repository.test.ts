@@ -77,9 +77,25 @@ describe("seed", () => {
     expect(first.categories).toBe(4);
     expect(first.products).toHaveLength(100);
     expect(second).toEqual(first);
-    expect(first.orders).toBe(4);
+    expect(first.orders).toBe(6);
     const p = first.products.find((x) => x.id === 5)!;
     expect(p.price).toBe(products.find((x) => x.id === 5)!.price);
+  });
+
+  it("seed nie kasuje użytkowników, sesji ani koszyków utworzonych podczas logowania", async () => {
+    const run = () =>
+      prisma.$transaction(async (tx) => {
+        await seedCatalog(tx, products);
+        await seedDemo(tx, products);
+      });
+    await run();
+    const user = await prisma.user.create({ data: { id: "oauth_user", name: "Z logowania", email: "oauth@example.test" } });
+    await prisma.session.create({ data: { id: "s1", token: "t1", expiresAt: new Date(Date.now() + 3_600_000), userId: user.id } });
+    await prisma.cart.create({ data: { userId: user.id, items: { create: { productId: 1, quantity: 2 } } } });
+    await run();
+    expect(await prisma.user.count({ where: { id: "oauth_user" } })).toBe(1);
+    expect(await prisma.session.count({ where: { userId: "oauth_user" } })).toBe(1);
+    expect(await prisma.cartItem.count({ where: { cart: { userId: "oauth_user" } } })).toBe(1);
   });
 
   it("błąd w trakcie nie zostawia częściowo zaimportowanego katalogu", async () => {

@@ -54,6 +54,21 @@ export async function resetTestData(prisma: PrismaClient) {
   const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
   if (!db.endsWith("_test")) throw new Error(`Odmowa czyszczenia bazy ${db}`);
   await prisma.$executeRawUnsafe(
-    'TRUNCATE "OrderItem", "Order", "CartItem", "Cart", "User", "Product", "Category" RESTART IDENTITY CASCADE',
+    'TRUNCATE "OrderItem", "Order", "CartItem", "Cart", "Session", "Account", "Verification", "User", "Product", "Category" RESTART IDENTITY CASCADE',
   );
+}
+
+/** Kategoria + osobne produkty testowe (id >= 9100), żeby nie zmieniać katalogu demonstracyjnego. */
+export async function createTestProducts(prisma: PrismaClient, specs: { id: number; amount: number; price?: number }[]) {
+  const cat = await prisma.category.upsert({ where: { code: "cpu" }, update: {}, create: { code: "cpu", name: "Procesory" } });
+  for (const s of specs) {
+    const code = `TEST${String(s.id).padStart(6, "0")}`;
+    const data = { code, name: `Produkt testowy ${s.id}`, nameSortKey: `produkt testowy ${s.id}`, description: "test", image: "/images/products/cpu.webp", price: s.price ?? 10_000, amount: s.amount, date: new Date("2026-01-01T00:00:00.000Z"), categoryId: cat.id };
+    await prisma.product.upsert({ where: { id: s.id }, update: data, create: { id: s.id, ...data } });
+  }
+}
+
+/** Fikcyjny użytkownik (bez konta OAuth) – dla testów modułu danych. */
+export async function createTestUser(prisma: PrismaClient, id: string) {
+  return prisma.user.upsert({ where: { id }, update: {}, create: { id, name: id, email: `${id}@example.test` } });
 }

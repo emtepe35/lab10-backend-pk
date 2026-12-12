@@ -103,13 +103,15 @@ describe("ograniczenia bazy przy pominięciu walidatora", () => {
 });
 
 describe("historia zamówień (snapshot)", () => {
-  it("zmiana ceny produktu nie zmienia wartości zamówień; usunięcie produktu zachowuje pozycje", async () => {
+  it("zmiana ceny i nazwy produktu nie zmienia historii; usunięcie produktu zachowuje pozycje", async () => {
     const before = await prisma.order.findMany({ include: { items: true }, orderBy: { number: "asc" } });
-    expect(before).toHaveLength(4);
+    expect(before).toHaveLength(6); // fixture dwóch fikcyjnych użytkowników
+    expect(new Set(before.map((o) => o.userId))).toEqual(new Set(["user_demo_1", "user_demo_2"]));
     for (const o of before) {
       expect(o.items.reduce((t, i) => t + i.lineTotal, 0n)).toBe(o.total); // suma = suma pozycji
     }
     await prisma.product.updateMany({ data: { price: { increment: 5000 } } });
+    await prisma.product.update({ where: { id: 1 }, data: { name: "Zmieniona nazwa" } });
     const after = await prisma.order.findMany({ include: { items: true }, orderBy: { number: "asc" } });
     expect(after).toEqual(before);
 
