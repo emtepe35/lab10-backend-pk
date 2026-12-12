@@ -1,4 +1,5 @@
 import Link from "next/link";
+import UserMenu from "./auth/UserMenu";
 import LayoutCounter from "./LayoutCounter";
 import NavLink from "./NavLink";
 
@@ -27,6 +28,7 @@ export default function SiteHeader() {
             ))}
           </ul>
         </nav>
+        <UserMenu />
         <LayoutCounter />
       </div>
     </header>
