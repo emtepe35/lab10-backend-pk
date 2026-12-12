@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import Link from "next/link";
+import AddToCartButton from "@/components/cart/AddToCartButton";
 import ProductImage from "@/components/ProductImage";
 import StockLabel from "@/components/StockLabel";
 import { formatDate, formatPrice } from "@/lib/format";
@@ -50,6 +51,7 @@ export default async function ProductPage({ params }: PageProps<"/product-list/[
             <time dateTime={product.date}>{formatDate(product.date)}</time>
           </dd>
         </dl>
+        <AddToCartButton productId={product.id} available={product.amount > 0} />
         <h2 className="mt-4 mb-1 text-lg font-semibold">Opis</h2>
         <p>{product.description}</p>
         <p>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import Form from "next/form";
 import Link from "next/link";
+import AddToCartButton from "@/components/cart/AddToCartButton";
 import ProductImage from "@/components/ProductImage";
 import StockLabel from "@/components/StockLabel";
 import { formatPrice } from "@/lib/format";
@@ -93,6 +94,7 @@ export default async function ProductListPage({ searchParams }: PageProps<"/prod
                 <p className="mb-0">
                   <StockLabel amount={p.amount} />
                 </p>
+                <AddToCartButton productId={p.id} available={p.amount > 0} />
               </li>
             ))}
           </ul>
