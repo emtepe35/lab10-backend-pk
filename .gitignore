@@ -44,3 +44,6 @@ next-env.d.ts
 
 # Prisma client (npx --no-install prisma generate)
 /lib/generated/
+
+# pomocniczy wynik `auth generate` (modele scalone do prisma/schema.prisma)
+/auth.prisma

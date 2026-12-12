@@ -35,19 +35,69 @@ model Product {
   @@index([date(sort: Desc), id])
 }
 
-// --- rozszerzenie: koszyk (pola User zgodne z Better Auth; sesje i konta dojdą w Lab 09) ---
+// --- Better Auth (Lab 09): modele z `auth generate --adapter prisma`, scalone z User z Lab 08 ---
+// Tabele bez @@map (spójnie z Lab 08: "User", "Session"...); delegaty klienta (user, session, account,
+// verification) są takie, jakich oczekuje adapter. Daty jako timestamptz jak w reszcie schematu.
 
 model User {
-  id            String   @id
+  id            String    @id // stringowe ID nadawane przez Better Auth (nie ID GitHub, nie e-mail)
   name          String
-  email         String   @unique
-  emailVerified Boolean  @default(false)
+  email         String    @unique
+  emailVerified Boolean   @default(false)
   image         String?
-  createdAt     DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+  sessions      Session[]
+  accounts      Account[]
   cart          Cart?
   orders        Order[]
 }
+
+model Session {
+  id        String   @id
+  expiresAt DateTime @db.Timestamptz(3)
+  token     String   @unique
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String // ID konta u dostawcy (np. numer konta GitHub)
+  providerId            String // "github"
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([identifier])
+}
+
+// --- koszyk (Lab 08; Cart.userId = ID użytkownika auth) ---
 
 model Cart {
   id        Int        @id @default(autoincrement())
@@ -80,15 +130,19 @@ enum OrderStatus {
 }
 
 model Order {
-  id        Int         @id @default(autoincrement())
-  number    String      @unique
-  status    OrderStatus @default(PENDING)
-  userId    String
-  user      User        @relation(fields: [userId], references: [id], onDelete: Restrict)
-  total     BigInt // grosze; suma lineTotal (cena * ilość może przekroczyć Int)
-  createdAt DateTime    @default(now()) @db.Timestamptz(3)
-  items     OrderItem[]
+  id         Int         @id @default(autoincrement())
+  number     String      @unique
+  status     OrderStatus @default(PENDING)
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  total      BigInt // grosze; suma lineTotal (cena * ilość może przekroczyć Int)
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+  // Lab 09 checkout: klucz żądania (UUID z formularza); ponowienie tego samego żądania nie tworzy
+  // drugiego zamówienia. NULL dla zamówień z fixture (wiele NULL nie narusza UNIQUE).
+  requestKey String?     @db.Uuid
+  items      OrderItem[]
 
+  @@unique([userId, requestKey])
   @@index([userId, createdAt(sort: Desc)])
 }
 
