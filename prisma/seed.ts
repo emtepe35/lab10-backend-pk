@@ -22,7 +22,8 @@ async function main() {
     await prisma.$transaction(
       async (tx) => {
         await seedCatalog(tx, products);
-        await seedDemo(tx, products);
+        // SEED_DEMO=0 (Production): tylko katalog, bez fikcyjnych użytkowników, koszyka i zamówień
+        if (process.env.SEED_DEMO !== "0") await seedDemo(tx, products);
       },
       { timeout: 60_000 },
     );
