@@ -255,7 +255,8 @@ Vercel: Framework Next.js, Install `npm ci`, Build `npm run build` (= `prisma ge
    Remove-Item Env:DOTENV_CONFIG_PATH
    ```
 4. SQL Editor Neon (jako `neondb_owner`): `scripts/grant-runtime-role.sql` – rola `app_runtime` z prawami SELECT/INSERT/UPDATE/DELETE na tabelach i USAGE/SELECT na sekwencjach (także dla przyszłych obiektów przez `ALTER DEFAULT PRIVILEGES`), bez CREATE w schemacie i bez dostępu do `_prisma_migrations`. Rola utworzona SQL-em, nie w konsoli (konsola nadaje `neon_superuser`).
-5. Weryfikacja: tabele `Category`, `Product`, `User`, `Session`, `Account`, `Cart`, `CartItem`, `Order`, `OrderItem`; kolacja `C` kolumny `nameSortKey` (`SELECT collation_name FROM information_schema.columns WHERE column_name='nameSortKey'`); ograniczenia CHECK i unikalność `(cartId, productId)` (`\d "CartItem"`). Wynik: ⟨do uzupełnienia⟩.
+5. Weryfikacja: tabele `Category`, `Product`, `User`, `Session`, `Account`, `Cart`, `CartItem`, `Order`, `OrderItem`; kolacja `C` kolumny `nameSortKey` (`SELECT collation_name FROM information_schema.columns WHERE column_name='nameSortKey'`); ograniczenia CHECK i unikalność `(cartId, productId)` (`\d "CartItem"`).
+   **Wynik (2026-12-16, Neon PostgreSQL 18.7):** `migrate deploy` – 5/5 migracji, `migrate status` – *Database schema is up to date*; seed – `kategorie=4, produkty=100, zamowienia=0`, 0 użytkowników/sesji/koszyków; tabele: Account, Cart, CartItem, Category, Order, OrderItem, Product, Session, User, Verification, `_prisma_migrations`; `nameSortKey` – kolacja `C`; 13 ograniczeń CHECK (m.in. `cartitem_quantity_range`, `product_price_nonnegative`), 10 FK, unikalny indeks `CartItem_cartId_productId_key`. Rola `app_runtime` przez pooler: SELECT/INSERT dozwolone, `CREATE TABLE` → `42501 permission denied for schema public`, odczyt `_prisma_migrations` → `42501`.
 
 Zakazane na wspólnej bazie: `migrate dev`, `migrate reset`, `db push`. Migracje nie są częścią budowania Vercel.
 
