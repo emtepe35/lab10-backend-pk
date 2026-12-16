@@ -256,7 +256,7 @@ Vercel: Framework Next.js, Install `npm ci`, Build `npm run build` (= `prisma ge
    ```
 4. SQL Editor Neon (jako `neondb_owner`): `scripts/grant-runtime-role.sql` – rola `app_runtime` z prawami SELECT/INSERT/UPDATE/DELETE na tabelach i USAGE/SELECT na sekwencjach (także dla przyszłych obiektów przez `ALTER DEFAULT PRIVILEGES`), bez CREATE w schemacie i bez dostępu do `_prisma_migrations`. Rola utworzona SQL-em, nie w konsoli (konsola nadaje `neon_superuser`).
 5. Weryfikacja: tabele `Category`, `Product`, `User`, `Session`, `Account`, `Cart`, `CartItem`, `Order`, `OrderItem`; kolacja `C` kolumny `nameSortKey` (`SELECT collation_name FROM information_schema.columns WHERE column_name='nameSortKey'`); ograniczenia CHECK i unikalność `(cartId, productId)` (`\d "CartItem"`).
-   **Wynik (2026-12-16, Neon PostgreSQL 18.7):** `migrate deploy` – 5/5 migracji, `migrate status` – *Database schema is up to date*; seed – `kategorie=4, produkty=100, zamowienia=0`, 0 użytkowników/sesji/koszyków; tabele: Account, Cart, CartItem, Category, Order, OrderItem, Product, Session, User, Verification, `_prisma_migrations`; `nameSortKey` – kolacja `C`; 13 ograniczeń CHECK (m.in. `cartitem_quantity_range`, `product_price_nonnegative`), 10 FK, unikalny indeks `CartItem_cartId_productId_key`. Rola `app_runtime` przez pooler: SELECT/INSERT dozwolone, `CREATE TABLE` → `42501 permission denied for schema public`, odczyt `_prisma_migrations` → `42501`.
+   **Wynik (2026-12-16, Neon PostgreSQL 18.7):** `migrate deploy` – 5/5 migracji, `migrate status` – *Database schema is up to date*; seed – `kategorie=4, produkty=100, zamowienia=0`, 0 użytkowników/sesji/koszyków; tabele: Account, Cart, CartItem, Category, Order, OrderItem, Product, Session, User, Verification, `_prisma_migrations`; `nameSortKey` – kolacja `C`; 12 ograniczeń CHECK (m.in. `cartitem_quantity_range`, `product_price_nonnegative`), 9 FK, unikalny indeks `CartItem_cartId_productId_key`. Rola `app_runtime` przez pooler: SELECT/INSERT dozwolone, `CREATE TABLE` → `42501 permission denied for schema public`, odczyt `_prisma_migrations` → `42501`.
 
 Zakazane na wspólnej bazie: `migrate dev`, `migrate reset`, `db push`. Migracje nie są częścią budowania Vercel.
 
@@ -281,6 +281,8 @@ OAuth App GitHub (osobna dla Production): Homepage `https://<domena>`, callback 
 | Ponowna publikacja (nowy SHA, brak duplikatów katalogu) | ⟨⟩ | ⟨⟩ | ⟨⟩ |
 | Nowy użytkownik i pusty koszyk | ⟨⟩ | ⟨⟩ | ⟨⟩ |
 | Nieznany URL i `/order-history` | ⟨⟩ | ⟨⟩ | ⟨⟩ |
+| Zamówienia (Lab 09): zakup ostatniej sztuki – produkt #28 (stan 2): A kupuje 2, potem B kupuje 1 → odmowa, stan 0, jedno zamówienie | ⟨⟩ | ⟨⟩ | ⟨⟩ |
+| Zamówienia (Lab 09): idempotencja – ponowne wysłanie tego samego formularza checkout (ten sam `requestKey`) → jedno zamówienie | ⟨⟩ | ⟨⟩ | ⟨⟩ |
 
 ## Diagnostyka
 Logi budowania: Vercel → Deployments → wdrożenie → Build Logs. Logi funkcji: Vercel → Logs (filtr po ścieżce/statusie). Błędy aplikacji trafiają do logów bez danych połączenia; użytkownik widzi ogólny komunikat (`app/error.tsx`).
@@ -291,16 +293,19 @@ Mechanizm: Vercel → Deployments → poprzednie wdrożenie Production → **Ins
 Odbiór: drobna zmiana interfejsu bez migracji → wdrożenie → rollback → koszyk zachowany: ⟨do uzupełnienia⟩.
 
 ## Rozszerzenie: Backup i restore
-Kopia bazy Production i odtworzenie do **odrębnej** lokalnej bazy testowej (`shop_restore` w kontenerze z `compose.yaml`), bez zapisu do Production:
-```
-$env:PROD_URL = "<direct URL – wklejony tylko w terminalu>"
-docker run --rm -e PROD_URL -v "${PWD}:/backup" postgres:17 sh -c 'pg_dump "$PROD_URL" -Fc --no-owner --no-acl -f /backup/backup.dump'
-Remove-Item Env:PROD_URL
-docker compose exec -T postgres createdb -U shop shop_restore
-docker compose cp backup.dump postgres:/tmp/backup.dump
-docker compose exec -T postgres pg_restore -U shop -d shop_restore --no-owner /tmp/backup.dump
-```
-Sprawdzenie (Production vs kopia): liczba kategorii/produktów/użytkowników/koszyków/pozycji, spójność relacji (`CartItem` bez `Cart`/`Product` = 0), kolacja `nameSortKey`. Wynik: ⟨do uzupełnienia⟩. Koszt utrzymania: ręczne uruchomienie, plik kopii zawiera dane osobowe (poza repo, `*.dump` w `.gitignore`).
+**Efekt:** kopia bazy Production (tylko odczyt, `pg_dump`) odtworzona do **odrębnej** bazy testowej – lokalny kontener `shop-restore` (`postgres:18`, bez wystawionego portu); Production nie jest nadpisywana.
+**Uruchomienie:** `bash scripts/backup-restore.sh` (Git Bash + Docker; adres DIRECT z `.env.operator`, hasło nie jest wypisywane):
+1. `pg_dump -Fc --no-owner --no-acl` klientem 18 (klient musi być ≥ wersji serwera Neon 18.7; `postgres:17` odmawia), TLS `verify-full` – obraz nie ma pakietu CA, więc skrypt podaje certyfikaty główne z Node przez `PGSSLROOTCERT` (weryfikacja nie jest wyłączana);
+2. nowy kontener `shop-restore` + `pg_restore --exit-on-error`;
+3. to samo zapytanie kontrolne na Production i na kopii: liczności tabel (katalog, użytkownicy, sesje, koszyki, pozycje, zamówienia, migracje), suma cen, suma ilości w koszykach, rekordy osierocone (pozycja bez koszyka/produktu, koszyk bez użytkownika, produkt bez kategorii), kolacja `nameSortKey`, liczba CHECK i FK; wynik `ZGODNE` tylko przy identycznym wyniku.
+
+**Test:**
+| Czas (UTC) | Production | Kopia | Wynik |
+|---|---|---|---|
+| 2026-12-16 14:28 (przed odbiorem, sam katalog) | 4 kat., 100 prod., suma cen 38956197, 0 koszyków, 5 migracji, kolacja C, 12 CHECK, 9 FK, 0 sierot | identycznie | ZGODNE |
+| ⟨po odbiorze, z kontami i koszykami⟩ | ⟨⟩ | ⟨⟩ | ⟨⟩ |
+
+**Koszt utrzymania:** ręczne uruchomienie (~15 s dla tej bazy), Docker i obraz `postgres:18` lokalnie; plik `backup.dump` zawiera dane użytkowników – tylko lokalnie (`*.dump` w `.gitignore`), usuwać po sprawdzeniu; przy zmianie wersji serwera trzeba podbić obraz klienta. Neon Free ma dodatkowo własne przywracanie do punktu w czasie w krótkim oknie historii.
 
 ## Odpowiedzi (Lab 10)
 - **Build a migracja:** build tworzy artefakt kodu (wiele razy, także dla Preview, bez skutków ubocznych), migracja trwale zmienia współdzieloną bazę – raz, kontrolowanie, w ustalonej kolejności względem wydania.
