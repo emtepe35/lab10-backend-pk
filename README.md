@@ -212,7 +212,7 @@ Better Auth 1.7.7: Installation, Prisma adapter, Next.js integration, GitHub pro
 
 ## Wersje (Lab 10)
 Node.js 24.x (`engines.node`, Vercel, CI), npm 11, Next.js 16.3.8, Prisma 7.10.1 + `@prisma/adapter-pg` + `pg` 8.23.1, `@vercel/functions` 4.0.1.
-Baza: Neon PostgreSQL ⟨do uzupełnienia: `SELECT version()`⟩, plan Free (limity: ⟨do uzupełnienia: compute, storage, autosuspend⟩).
+Baza: Neon PostgreSQL 18.7 (`SELECT version()`; schemat Lab 08 zgodny, lokalnie i w CI `postgres:17`), plan Free (limity: ⟨do uzupełnienia: compute, storage, autosuspend⟩).
 
 ## Plan publikacji
 Kolejność: **testy → migracje → publikacja → odbiór**.
@@ -243,11 +243,11 @@ Zielone CI nie blokuje samo z siebie integracji Vercel – dlatego scalenie PR (
 Vercel: Framework Next.js, Install `npm ci`, Build `npm run build` (= `prisma generate && next build`; bez `postinstall`), Node.js 24.x, Runtime Node.js (bez Edge).
 
 ## Zdalna baza: odtworzenie od zera
-1. Neon → nowy projekt, PostgreSQL 17, region Frankfurt. Skopiuj adres **direct** (rola `neondb_owner`) i **pooled**.
-2. Plik `.env.production.local` (ignorowany przez `.gitignore`): `DATABASE_URL=<direct, neondb_owner>` i `SEED_DEMO=0`.
+1. Neon → nowy projekt (domyślnie PostgreSQL 18), region Frankfurt (`aws-eu-central-1`). Skopiuj adres **direct** (rola `neondb_owner`) i **pooled**.
+2. Plik `.env.operator` (ignorowany przez `.gitignore`; celowo nie `.env.production.local`, który Next.js wczytuje przy lokalnym `next build`/`start`): `DATABASE_URL=<direct, neondb_owner>` i `SEED_DEMO=0`.
 3. W PowerShell (bez wypisywania hasła):
    ```
-   $env:DOTENV_CONFIG_PATH=".env.production.local"
+   $env:DOTENV_CONFIG_PATH=".env.operator"
    npm run db:target                          # host/baza/rola/sslmode – kontrola celu
    npx --no-install prisma migrate deploy
    npx --no-install prisma migrate status
